@@ -11,8 +11,10 @@ import java.util.Map;
 
 public interface TradeMapper {
 
-    @Insert("INSERT INTO trade (order_id, item_id, nft_id, amount, price, total, fee, seller_id, buyer_id, created_at) " +
-            "VALUES (#{orderId}, #{itemId}, #{nftId}, #{amount}, #{price}, #{total}, #{fee}, #{sellerId}, #{buyerId}, #{createdAt})")
+    @Insert("INSERT INTO trade (order_id, item_id, nft_id, amount, price, total, fee, seller_id, buyer_id, " +
+            "usd_rate, usd_value, usd_rate_ts, created_at) " +
+            "VALUES (#{orderId}, #{itemId}, #{nftId}, #{amount}, #{price}, #{total}, #{fee}, #{sellerId}, #{buyerId}, " +
+            "#{usdRate}, #{usdValue}, #{usdRateTs}, #{createdAt})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(Trade trade);
 

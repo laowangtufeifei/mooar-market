@@ -133,6 +133,9 @@ CREATE TABLE IF NOT EXISTS trade (
   fee BIGINT NOT NULL DEFAULT 0 COMMENT '手续费(GMT系统单位)',
   seller_id BIGINT NOT NULL,
   buyer_id BIGINT NOT NULL,
+  usd_rate BIGINT NOT NULL DEFAULT 0 COMMENT '成交时汇率: 1 USD 兑 GMT 数 ×1e6',
+  usd_value BIGINT NOT NULL DEFAULT 0 COMMENT '成交总额折美元 ×1e6',
+  usd_rate_ts BIGINT NOT NULL DEFAULT 0 COMMENT '汇率快照时间(毫秒)',
   created_at BIGINT NOT NULL DEFAULT 0,
   KEY idx_created_item (created_at, item_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

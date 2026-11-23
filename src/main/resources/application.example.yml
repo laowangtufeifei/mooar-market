@@ -43,3 +43,9 @@ market:
   fee:
     withdrawFee: 100
     tradeFeeRate: 6
+  price:
+    binanceUrl: "https://data-api.binance.vision/api/v3/ticker/price?symbol=GMTUSDT"
+    okxUrl: "https://www.okx.com/api/v5/market/ticker?instId=GMT-USDT"
+    timeoutMs: 3000
+    refreshMs: 300000
+    initialDelayMs: 10000

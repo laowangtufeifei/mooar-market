@@ -17,6 +17,7 @@ public class MarketProperties {
     private Fee fee = new Fee();
     private Search search = new Search();
     private Fsl fsl = new Fsl();
+    private Price price = new Price();
 
     @Data
     public static class Jwt {
@@ -88,5 +89,20 @@ public class MarketProperties {
         private long cacheTtlSeconds = 60;
         private long cacheMaxSize = 2000;
         private int maxPageSize = 100;
+    }
+
+    /**
+     * GMT 汇率源：币安优先，okx 兜底，两者都失败时沿用上一次价格
+     */
+    @Data
+    public static class Price {
+        private String binanceUrl = "https://data-api.binance.vision/api/v3/ticker/price?symbol=GMTUSDT";
+        private String okxUrl = "https://www.okx.com/api/v5/market/ticker?instId=GMT-USDT";
+        /** 单次 HTTP 超时（毫秒），必须显式设置，RestTemplate 默认无限等待会卡住调度线程 */
+        private int timeoutMs = 3000;
+        /** 刷新间隔（毫秒） */
+        private long refreshMs = 300000;
+        /** 启动后延迟多久开始首次拉取（毫秒），避开启动瞬间 */
+        private long initialDelayMs = 10000;
     }
 }

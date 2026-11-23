@@ -46,6 +46,18 @@
         </encoder>
     </appender>
 
+    <appender name="PRICE_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_PATH}/price.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/price.%d{yyyy-MM-dd}.log</fileNamePattern>
+            <maxHistory>30</maxHistory>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
     <logger name="ORDER_LOG" level="INFO" additivity="false">
         <appender-ref ref="ORDER_FILE"/>
         <appender-ref ref="CONSOLE"/>
@@ -53,6 +65,11 @@
 
     <logger name="WITHDRAW_LOG" level="INFO" additivity="false">
         <appender-ref ref="WITHDRAW_FILE"/>
+        <appender-ref ref="CONSOLE"/>
+    </logger>
+
+    <logger name="PRICE_LOG" level="INFO" additivity="false">
+        <appender-ref ref="PRICE_FILE"/>
         <appender-ref ref="CONSOLE"/>
     </logger>
 

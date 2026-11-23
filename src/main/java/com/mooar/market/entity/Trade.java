@@ -14,5 +14,8 @@ public class Trade {
     private Long fee;
     private Long sellerId;
     private Long buyerId;
+    private Long usdRate;
+    private Long usdValue;
+    private Long usdRateTs;
     private Long createdAt;
 }

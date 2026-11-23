@@ -59,6 +59,7 @@ public class MarketService {
     private final MarketProperties properties;
     private final ItemTraitService itemTraitService;
     private final MarketSearchCache searchCache;
+    private final PriceFeedService priceFeed;
 
     /**
      * 挂单：冻结资产并生成卖单
@@ -166,14 +167,15 @@ public class MarketService {
         trade.setFee(fee);
         trade.setSellerId(order.getSellerId());
         trade.setBuyerId(buyerId);
+        fillUsd(trade, total, priceFeed.current());
         trade.setCreatedAt(now);
         tradeMapper.insert(trade);
 
         writeBalanceLog(buyerId, gmtId, -total, now, 3, orderId);
         writeBalanceLog(order.getSellerId(), gmtId, sellerIncome, now, 3, orderId);
 
-        orderLog.info("成交 orderId={} buyer={} seller={} item={} amount={} price={} total={} fee={}",
-                orderId, buyerId, order.getSellerId(), order.getItemId(), order.getAmount(), order.getPrice(), total, fee);
+        orderLog.info("成交 orderId={} buyer={} seller={} item={} amount={} price={} total={} fee={} usd={}",
+                orderId, buyerId, order.getSellerId(), order.getItemId(), order.getAmount(), order.getPrice(), total, fee, trade.getUsdValue());
         searchCache.invalidate(order.getItemId());
     }
 
@@ -650,13 +652,14 @@ public class MarketService {
         }
         long now = System.currentTimeMillis();
         Long gmtId = itemCache.getGmtItem().getId();
-        int rate = properties.getFee().getTradeFeeRate();
+        int feeRate = properties.getFee().getTradeFeeRate();
         List<Order> orders = orderMapper.selectActiveByItem(itemId);
         long actualTotal = computeTotal(orders, amount, buyerId);
         if (actualTotal != expectedTotal) {
             throw new BizException(ErrorCode.ORDER_PRICE_CHANGED);
         }
         long need = amount;
+        PriceFeedService.FxRate fx = priceFeed.current();
         for (Order o : orders) {
             if (need <= 0) {
                 break;
@@ -666,7 +669,7 @@ public class MarketService {
             }
             long take = Math.min(o.getAmount(), need);
             long cost = take * o.getPrice();
-            long fee = cost * rate / 100;
+            long fee = cost * feeRate / 100;
             if (take == o.getAmount()) {
                 if (orderMapper.updateState(o.getId(), OrderState.ACTIVE, OrderState.SOLD, buyerId, now) == 0) {
                     throw new BizException(ErrorCode.ORDER_PRICE_CHANGED);
@@ -693,14 +696,15 @@ public class MarketService {
             trade.setFee(fee);
             trade.setSellerId(o.getSellerId());
             trade.setBuyerId(buyerId);
+            fillUsd(trade, cost, fx);
             trade.setCreatedAt(now);
             tradeMapper.insert(trade);
 
             writeBalanceLog(buyerId, gmtId, -cost, now, 3, o.getId());
             writeBalanceLog(o.getSellerId(), gmtId, cost - fee, now, 3, o.getId());
 
-            orderLog.info("批量成交 orderId={} buyer={} seller={} item={} take={} price={} cost={} fee={}",
-                    o.getId(), buyerId, o.getSellerId(), itemId, take, o.getPrice(), cost, fee);
+            orderLog.info("批量成交 orderId={} buyer={} seller={} item={} take={} price={} cost={} fee={} usd={}",
+                    o.getId(), buyerId, o.getSellerId(), itemId, take, o.getPrice(), cost, fee, trade.getUsdValue());
             need -= take;
         }
         searchCache.invalidate(itemId);
@@ -799,6 +803,15 @@ public class MarketService {
         } else {
             userAssetMapper.addAvailable(userId, itemId, amount, now);
         }
+    }
+
+    /**
+     * 成交落库时记录汇率快照与美元价值，仅用于统计，不参与结算
+     */
+    private void fillUsd(Trade trade, long total, PriceFeedService.FxRate fx) {
+        trade.setUsdRate(fx.rateE6());
+        trade.setUsdRateTs(fx.ts());
+        trade.setUsdValue(fx.usdValueE6(total));
     }
 
     private void writeBalanceLog(Long userId, Long itemId, long change, long now, int bizType, Long refId) {
