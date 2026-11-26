@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS trade (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   order_id BIGINT NOT NULL,
   item_id BIGINT NOT NULL,
+  collection_id BIGINT NOT NULL DEFAULT 0 COMMENT '所属 collection，冗余自 item',
   nft_id BIGINT NOT NULL DEFAULT 0,
   amount BIGINT NOT NULL DEFAULT 0,
   price BIGINT NOT NULL,
@@ -133,11 +134,12 @@ CREATE TABLE IF NOT EXISTS trade (
   fee BIGINT NOT NULL DEFAULT 0 COMMENT '手续费(GMT系统单位)',
   seller_id BIGINT NOT NULL,
   buyer_id BIGINT NOT NULL,
-  usd_rate BIGINT NOT NULL DEFAULT 0 COMMENT '成交时汇率: 1 USD 兑 GMT 数 ×1e6',
+  usd_price BIGINT NOT NULL DEFAULT 0 COMMENT '成交时 GMT 美元价 ×1e6，5600=0.0056USD',
   usd_value BIGINT NOT NULL DEFAULT 0 COMMENT '成交总额折美元 ×1e6',
-  usd_rate_ts BIGINT NOT NULL DEFAULT 0 COMMENT '汇率快照时间(毫秒)',
+  usd_price_ts BIGINT NOT NULL DEFAULT 0 COMMENT '价格快照时间(毫秒)',
   created_at BIGINT NOT NULL DEFAULT 0,
-  KEY idx_created_item (created_at, item_id)
+  KEY idx_created_item (created_at, item_id),
+  KEY idx_collection_created (collection_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS withdraw (

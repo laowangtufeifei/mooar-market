@@ -160,6 +160,7 @@ public class MarketService {
         Trade trade = new Trade();
         trade.setOrderId(orderId);
         trade.setItemId(order.getItemId());
+        trade.setCollectionId(collectionIdOf(item));
         trade.setNftId(order.getNftId());
         trade.setAmount(order.getAmount());
         trade.setPrice(order.getPrice());
@@ -659,7 +660,7 @@ public class MarketService {
             throw new BizException(ErrorCode.ORDER_PRICE_CHANGED);
         }
         long need = amount;
-        PriceFeedService.FxRate fx = priceFeed.current();
+        PriceFeedService.FxPrice fx = priceFeed.current();
         for (Order o : orders) {
             if (need <= 0) {
                 break;
@@ -689,6 +690,7 @@ public class MarketService {
             Trade trade = new Trade();
             trade.setOrderId(o.getId());
             trade.setItemId(itemId);
+            trade.setCollectionId(collectionIdOf(item));
             trade.setNftId(0L);
             trade.setAmount(take);
             trade.setPrice(o.getPrice());
@@ -806,12 +808,16 @@ public class MarketService {
     }
 
     /**
-     * 成交落库时记录汇率快照与美元价值，仅用于统计，不参与结算
+     * 成交落库时记录 GMT 美元价快照与成交美元价值，仅用于统计，不参与结算
      */
-    private void fillUsd(Trade trade, long total, PriceFeedService.FxRate fx) {
-        trade.setUsdRate(fx.rateE6());
-        trade.setUsdRateTs(fx.ts());
+    private void fillUsd(Trade trade, long total, PriceFeedService.FxPrice fx) {
+        trade.setUsdPrice(fx.priceE6());
+        trade.setUsdPriceTs(fx.ts());
         trade.setUsdValue(fx.usdValueE6(total));
+    }
+
+    private long collectionIdOf(Item item) {
+        return item.getCollectionId() == null ? 0L : item.getCollectionId();
     }
 
     private void writeBalanceLog(Long userId, Long itemId, long change, long now, int bizType, Long refId) {

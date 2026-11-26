@@ -26,6 +26,7 @@ public enum ErrorCode {
     NFT_NOT_FOUND(2003, "nft not found"),
     NFT_NOT_OWNER(2004, "nft does not belong to current user"),
     NFT_LOCKED(2005, "nft is listed or being withdrawn"),
+    COLLECTION_NOT_FOUND(2006, "collection not found"),
 
     ORDER_NOT_FOUND(3001, "order not found"),
     ORDER_NOT_ACTIVE(3002, "order is no longer active"),

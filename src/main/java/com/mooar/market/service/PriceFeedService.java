@@ -15,7 +15,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
- * GMT 汇率源：每 5 分钟从币安（失败切 okx）拉 GMTUSDT 价格，换算成「1 USD 兑多少 GMT ×1e6」
+ * GMT 价格源：每 5 分钟从币安（失败切 okx）拉 GMTUSDT 价格，换算成「单个 GMT 值多少 USD ×1e6」
  * 写入内存并落 sys_kv；成交时取快照折算 USD 价值，不参与结算
  */
 @Service
@@ -23,25 +23,23 @@ public class PriceFeedService {
 
     private static final Logger priceLog = LoggerFactory.getLogger("PRICE_LOG");
 
-    private static final String KEY_RATE = "gmt_usd_rate";
-    private static final String KEY_RATE_TS = "gmt_usd_rate_ts";
+    private static final String KEY_PRICE = "gmt_usd_price";
+    private static final String KEY_PRICE_TS = "gmt_usd_price_ts";
 
     /** 系统金额单位：100 = 1 GMT，即两位小数 */
     private static final int SYSTEM_DECIMALS = 2;
-    /** 汇率单位：1e6 = 1 个 GMT */
-    private static final int RATE_SCALE = 1_000_000;
-    /** rateE6 = 1e6 / priceUsdt，price 为每 GMT 的 USDT 价 */
-    private static final BigDecimal RATE_BASE = BigDecimal.valueOf(RATE_SCALE);
-    /** 合理区间：1 USD 兑 0.001 ~ 1e7 个 GMT，超出视为脏数据 */
-    private static final long MIN_RATE = 1_000L;
-    private static final long MAX_RATE = 10_000_000_000_000L;
+    /** 价格单位：1e6 = 1 USD，即 6 位小数 */
+    private static final int PRICE_SCALE = 1_000_000;
+    /** 合理区间：GMT 单价 $0.000001 ~ $1000，超出视为脏数据 */
+    private static final long MIN_PRICE_E6 = 1L;
+    private static final long MAX_PRICE_E6 = 1_000_000_000L;
 
     private final MarketProperties properties;
     private final SysKvMapper sysKvMapper;
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    private volatile FxRate snapshot = FxRate.EMPTY;
+    private volatile FxPrice snapshot = FxPrice.EMPTY;
 
     public PriceFeedService(MarketProperties properties, SysKvMapper sysKvMapper) {
         this.properties = properties;
@@ -54,26 +52,26 @@ public class PriceFeedService {
     }
 
     /**
-     * 启动时从 sys_kv 恢复上一次汇率，避免冷启动期间成交把美元价值算成 0
+     * 启动时从 sys_kv 恢复上一次价格，避免冷启动期间成交把美元价值算成 0
      */
     @PostConstruct
     public void loadFromDb() {
         try {
-            long rate = parseLong(sysKvMapper.get(KEY_RATE));
-            long ts = parseLong(sysKvMapper.get(KEY_RATE_TS));
-            if (rate >= MIN_RATE && rate <= MAX_RATE) {
-                snapshot = new FxRate(rate, ts);
-                priceLog.info("汇率从 sys_kv 恢复 rateE6={} ts={}", rate, ts);
+            long priceE6 = parseLong(sysKvMapper.get(KEY_PRICE));
+            long ts = parseLong(sysKvMapper.get(KEY_PRICE_TS));
+            if (valid(priceE6)) {
+                snapshot = new FxPrice(priceE6, ts);
+                priceLog.info("价格从 sys_kv 恢复 priceUsdE6={} ts={}", priceE6, ts);
             } else {
-                priceLog.warn("sys_kv 无可用汇率，等待首次刷新");
+                priceLog.warn("sys_kv 无可用价格，等待首次刷新");
             }
         } catch (Exception e) {
-            priceLog.warn("读取 sys_kv 汇率失败: {}", e.getMessage());
+            priceLog.warn("读取 sys_kv 价格失败: {}", e.getMessage());
         }
     }
 
     /**
-     * 拉取一次汇率：币安优先，失败切 okx，两者都失败保留旧值
+     * 拉取一次价格：币安优先，失败切 okx，两者都失败保留旧值
      */
     public void refresh() {
         String source = "binance";
@@ -92,35 +90,34 @@ public class PriceFeedService {
             }
         }
         if (price == null) {
-            FxRate old = snapshot;
-            priceLog.warn("两个源都取价失败，沿用旧汇率 rateE6={} ts={}", old.rateE6(), old.ts());
+            FxPrice old = snapshot;
+            priceLog.warn("两个源都取价失败，沿用旧价格 priceUsdE6={} ts={}", old.priceE6(), old.ts());
             return;
         }
-        long rate = toRate(price);
-        if (rate <= 0) {
-            priceLog.warn("汇率换算失败 priceUsdt={}，沿用旧值", price.toPlainString());
+        long priceE6 = toPriceE6(price);
+        if (priceE6 <= 0) {
+            priceLog.warn("价格精度不足 6 位小数 priceUsdt={}，沿用旧值", price.toPlainString());
             return;
         }
-        if (rate < MIN_RATE || rate > MAX_RATE) {
-            priceLog.warn("汇率超出合理区间 priceUsdt={} rateE6={}，沿用旧值", price.toPlainString(), rate);
+        if (!valid(priceE6)) {
+            priceLog.warn("价格超出合理区间 priceUsdt={} priceUsdE6={}，沿用旧值", price.toPlainString(), priceE6);
             return;
         }
         long ts = System.currentTimeMillis();
-        snapshot = new FxRate(rate, ts);
+        snapshot = new FxPrice(priceE6, ts);
         try {
-            sysKvMapper.put(KEY_RATE, String.valueOf(rate));
-            sysKvMapper.put(KEY_RATE_TS, String.valueOf(ts));
+            sysKvMapper.put(KEY_PRICE, String.valueOf(priceE6));
+            sysKvMapper.put(KEY_PRICE_TS, String.valueOf(ts));
         } catch (Exception e) {
-            priceLog.warn("汇率落 sys_kv 失败 rateE6={}: {}", rate, e.getMessage());
+            priceLog.warn("价格落 sys_kv 失败 priceUsdE6={}: {}", priceE6, e.getMessage());
         }
-        priceLog.info("汇率刷新 source={} priceUsdt={} rateE6={} priceUsdE6={}",
-                source, price.toPlainString(), rate, snapshot.priceUsdE6());
+        priceLog.info("价格刷新 source={} priceUsdt={} priceUsdE6={}", source, price.toPlainString(), priceE6);
     }
 
     /**
-     * 当前汇率快照，成交时取一次保证同批成交口径一致
+     * 当前价格快照，成交时取一次保证同批成交口径一致
      */
-    public FxRate current() {
+    public FxPrice current() {
         return snapshot;
     }
 
@@ -167,14 +164,18 @@ public class PriceFeedService {
     }
 
     /**
-     * rateE6 = round(1e6 / priceUsdt)，价格越低汇率越大，低价币用倒数存精度更高
+     * priceE6 = round(GMT 单价 USD × 1e6)，0.0056 存 5600
      */
-    private long toRate(BigDecimal price) {
+    private long toPriceE6(BigDecimal price) {
         try {
-            return RATE_BASE.divide(price, 0, RoundingMode.HALF_UP).longValueExact();
+            return price.movePointRight(6).setScale(0, RoundingMode.HALF_UP).longValueExact();
         } catch (ArithmeticException e) {
             return 0L;
         }
+    }
+
+    private boolean valid(long priceE6) {
+        return priceE6 >= MIN_PRICE_E6 && priceE6 <= MAX_PRICE_E6;
     }
 
     private long parseLong(String value) {
@@ -200,37 +201,22 @@ public class PriceFeedService {
     }
 
     /**
-     * 汇率快照：rateE6 为 1 USD 可兑的 GMT 数 ×1e6，ts 为该价格的拉取时间
+     * 价格快照：priceE6 为单个 GMT 的美元价 ×1e6，ts 为该价格的拉取时间
      */
-    public record FxRate(long rateE6, long ts) {
+    public record FxPrice(long priceE6, long ts) {
 
-        public static final FxRate EMPTY = new FxRate(0L, 0L);
+        public static final FxPrice EMPTY = new FxPrice(0L, 0L);
 
         /**
-         * 系统金额（100 = 1 GMT）折算成美元 ×1e6
+         * 系统金额（100 = 1 GMT）折算成美元 ×1e6，即 total × priceE6 / 100
          */
         public long usdValueE6(long totalSystemAmount) {
-            if (rateE6 <= 0 || totalSystemAmount <= 0) {
+            if (priceE6 <= 0 || totalSystemAmount <= 0) {
                 return 0L;
             }
             return BigDecimal.valueOf(totalSystemAmount)
+                    .multiply(BigDecimal.valueOf(priceE6))
                     .movePointLeft(SYSTEM_DECIMALS)
-                    .divide(BigDecimal.valueOf(rateE6).movePointLeft(6), 12, RoundingMode.HALF_UP)
-                    .movePointRight(6)
-                    .setScale(0, RoundingMode.HALF_UP)
-                    .longValue();
-        }
-
-        /**
-         * 单个 GMT 的美元价 ×1e6，用于日志与核对
-         */
-        public long priceUsdE6() {
-            if (rateE6 <= 0) {
-                return 0L;
-            }
-            BigDecimal rateReal = BigDecimal.valueOf(rateE6).movePointLeft(6);
-            return BigDecimal.ONE.divide(rateReal, 12, RoundingMode.HALF_UP)
-                    .movePointRight(6)
                     .setScale(0, RoundingMode.HALF_UP)
                     .longValue();
         }

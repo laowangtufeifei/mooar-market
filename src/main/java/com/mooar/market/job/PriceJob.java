@@ -12,7 +12,7 @@ public class PriceJob {
     private final PriceFeedService priceFeedService;
 
     /**
-     * 不走 AppShutdown 闸门：汇率只读外部接口、写 sys_kv，
+     * 不走 AppShutdown 闸门：价格只读外部接口、写 sys_kv，
      * 与扫块/提现共用闸门会让慢请求排队阻塞成交主链路
      */
     @Scheduled(fixedDelayString = "#{@marketProperties.price.refreshMs}",

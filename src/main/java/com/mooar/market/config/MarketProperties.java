@@ -92,7 +92,7 @@ public class MarketProperties {
     }
 
     /**
-     * GMT 汇率源：币安优先，okx 兜底，两者都失败时沿用上一次价格
+     * GMT 价格源：币安优先，okx 兜底，两者都失败时沿用上一次价格
      */
     @Data
     public static class Price {
